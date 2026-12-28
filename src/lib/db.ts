@@ -2,8 +2,8 @@
  * On-device storage (IndexedDB, via the tiny `idb` helper).
  *
  * Stores:
- *   photos      — every photo you tap "Save" on (Checkpoint 3)
- *   references  — pose reference photos (used by the gallery in Phase 2)
+ *   photos      — every photo you tap "Save" on (shown in My Photos)
+ *   references  — saved pose reference photos (the reference library)
  *   settings    — user preferences (theme, sound, haptics)
  *
  * Version 2 adds the `settings` store. The upgrade only creates stores that are
@@ -100,7 +100,7 @@ export async function savePhoto(input: Omit<StoredPhoto, 'id'>): Promise<StoredP
   return photo;
 }
 
-/** All saved photos, newest first. (Used by the gallery in Phase 2.) */
+/** All saved photos, newest first. */
 export async function listPhotos(): Promise<StoredPhoto[]> {
   const db = await getDB();
   return db.getAllFromIndex('photos', 'byCreatedAt').then((photos) => photos.reverse());
@@ -110,6 +110,26 @@ export async function listPhotos(): Promise<StoredPhoto[]> {
 export async function deletePhoto(id: string): Promise<void> {
   const db = await getDB();
   await db.delete('photos', id);
+}
+
+/** Stores a reference photo in the on-device library and returns the saved record. */
+export async function saveReference(input: Omit<StoredReference, 'id'>): Promise<StoredReference> {
+  const reference: StoredReference = { ...input, id: makeId() };
+  const db = await getDB();
+  await db.put('references', reference);
+  return reference;
+}
+
+/** All saved reference photos, newest first. */
+export async function listReferences(): Promise<StoredReference[]> {
+  const db = await getDB();
+  return db.getAllFromIndex('references', 'byCreatedAt').then((references) => references.reverse());
+}
+
+/** Deletes one saved reference by id. */
+export async function deleteReference(id: string): Promise<void> {
+  const db = await getDB();
+  await db.delete('references', id);
 }
 
 /** Gets a value from the settings store. */

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { StoredReference } from '../lib/db';
 import { prepareReference, ReferenceImageError } from '../lib/image';
 
 export interface ReferenceImage {
@@ -14,8 +15,8 @@ export interface ReferenceImage {
 
 /**
  * Owns the chosen reference photo: turns a picked File into a ready-to-show
- * ReferenceImage, remembers a user-friendly error if that fails, and makes
- * sure old object URLs are released.
+ * ReferenceImage, can reopen a saved library reference, remembers a
+ * user-friendly error if that fails, and releases old object URLs.
  */
 export function useReference() {
   const [reference, setReference] = useState<ReferenceImage | null>(null);
@@ -34,42 +35,71 @@ export function useReference() {
     };
   }, []);
 
-  /** Resolves to `true` when this pick became the shown reference. */
-  const loadReference = useCallback(async (file: File): Promise<boolean> => {
+  /** Resolves to the shown reference, or `null` when the pick failed or was replaced. */
+  const loadReference = useCallback(async (file: File): Promise<ReferenceImage | null> => {
     const requestId = ++requestRef.current;
     setError(null);
     setIsProcessing(true);
 
     try {
       const prepared = await prepareReference(file);
-      if (requestId !== requestRef.current) return false; // a newer pick (or unmount) won
+      if (requestId !== requestRef.current) return null; // a newer pick (or unmount) won
 
       const url = URL.createObjectURL(prepared.blob);
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       urlRef.current = url;
 
-      setReference({
+      const image: ReferenceImage = {
         url,
         blob: prepared.blob,
         width: prepared.width,
         height: prepared.height,
         name: file.name,
-      });
-      return true;
+      };
+      setReference(image);
+      return image;
     } catch (err) {
-      if (requestId !== requestRef.current) return false;
+      if (requestId !== requestRef.current) return null;
       setError(
         err instanceof ReferenceImageError
           ? err.message
           : "We couldn't open that photo. Try another one.",
       );
-      return false;
+      return null;
     } finally {
       if (requestId === requestRef.current) setIsProcessing(false);
     }
   }, []);
 
+  /** Reopens a previously saved reference from the on-device library. */
+  const loadStoredReference = useCallback((stored: StoredReference): ReferenceImage | null => {
+    const requestId = ++requestRef.current;
+    setError(null);
+    setIsProcessing(false);
+
+    try {
+      const url = URL.createObjectURL(stored.blob);
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = url;
+
+      const image: ReferenceImage = {
+        url,
+        blob: stored.blob,
+        width: stored.width,
+        height: stored.height,
+        name: stored.name,
+      };
+      setReference(image);
+      return image;
+    } catch {
+      if (requestId === requestRef.current) {
+        setError("We couldn't open that saved reference. Try another one.");
+      }
+      return null;
+    }
+  }, []);
+
   const dismissError = useCallback(() => setError(null), []);
 
-  return { reference, isProcessing, error, loadReference, dismissError };
+  return { reference, isProcessing, error, loadReference, loadStoredReference, dismissError };
 }

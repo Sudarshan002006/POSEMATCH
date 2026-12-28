@@ -1,4 +1,4 @@
-import { Eye, EyeOff, FlipHorizontal2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Eye, EyeOff, FlipHorizontal2, Library, Minus, Plus, RotateCcw } from 'lucide-react';
 import type { ChangeEvent, CSSProperties } from 'react';
 import { IconButton } from '../../components/ui/IconButton';
 import type { ReferenceImage } from '../../hooks/useReference';
@@ -22,12 +22,15 @@ interface OverlayPanelProps {
   onReset: () => void;
   /** Fired when a new photo is chosen from the thumbnail's file picker. */
   onPickFile: (event: ChangeEvent<HTMLInputElement>) => void;
+  /** Opens the saved reference library sheet, when there are saved references. */
+  onOpenLibrary?: () => void;
+  libraryCount?: number;
   disabled?: boolean;
 }
 
 /**
  * The control deck shown once a reference photo is loaded:
- *   row 1 — thumbnail (tap to change the photo) · opacity slider · value
+ *   row 1 — thumbnail (tap to change the photo) · library · opacity slider · value
  *   row 2 — show/hide · flip · smaller · bigger · reset
  */
 export function OverlayPanel({
@@ -45,6 +48,8 @@ export function OverlayPanel({
   canReset,
   onReset,
   onPickFile,
+  onOpenLibrary,
+  libraryCount = 0,
   disabled = false,
 }: OverlayPanelProps) {
   const fillPercent =
@@ -79,6 +84,16 @@ export function OverlayPanel({
             draggable={false}
           />
         </label>
+
+        {onOpenLibrary && libraryCount > 0 && (
+          <IconButton
+            label={`Open reference library (${libraryCount} saved)`}
+            onClick={onOpenLibrary}
+            disabled={disabled}
+          >
+            <Library className="size-5" aria-hidden="true" />
+          </IconButton>
+        )}
 
         <input
           type="range"

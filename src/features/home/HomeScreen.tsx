@@ -1,4 +1,4 @@
-import { Camera, Moon, Settings, Sun } from 'lucide-react';
+import { Camera, Images, Moon, Settings, Sun } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BrandMark } from '../../components/BrandMark';
@@ -72,6 +72,14 @@ export function HomeScreen() {
           <Button size="lg" className="w-full" onClick={() => navigate('/camera')}>
             <Camera className="size-5" aria-hidden="true" />
             Start Posing
+          </Button>
+          <Button
+            variant="secondary"
+            className="mt-2.5 w-full"
+            onClick={() => navigate('/photos')}
+          >
+            <Images className="size-5" aria-hidden="true" />
+            My Photos
           </Button>
           <p className="mt-3 text-center text-[13px] text-faint">No account needed. Photos stay on this device.</p>
         </footer>

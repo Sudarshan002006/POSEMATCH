@@ -1,16 +1,20 @@
-import { ImagePlus, Ratio, SwitchCamera, TriangleAlert, X } from 'lucide-react';
+import { ImagePlus, Library, Ratio, SwitchCamera, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Button } from '../../components/ui/Button';
 import { buttonClassName } from '../../components/ui/buttonStyles';
 import { IconButton } from '../../components/ui/IconButton';
 import { Spinner } from '../../components/ui/Spinner';
 import { useCamera } from '../../hooks/useCamera';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useElementSize } from '../../hooks/useElementSize';
-import { useReference } from '../../hooks/useReference';
+import { useReference, type ReferenceImage } from '../../hooks/useReference';
+import { useReferenceLibrary } from '../../hooks/useReferenceLibrary';
 import { aspectValue, DEFAULT_ASPECT, type AspectRatio } from '../../lib/aspect';
 import { cn } from '../../lib/cn';
 import { CaptureError, capturePhoto } from '../../lib/capture';
+import type { StoredReference } from '../../lib/db';
+import { referenceSaveMessage } from '../../lib/referenceLibrary';
 import { primeCaptureAudio, triggerCaptureFeedback } from '../../lib/feedback';
 import {
   DEFAULT_TRANSFORM,
@@ -30,6 +34,7 @@ import { CameraStage } from './CameraStage';
 import { CaptureBar } from './CaptureBar';
 import { CountdownBadge } from './CountdownBadge';
 import { OverlayPanel } from './OverlayPanel';
+import { ReferenceLibrarySheet } from './ReferenceLibrarySheet';
 import { ReferenceOverlay } from './ReferenceOverlay';
 import { ResultView, type CapturedPhoto } from './ResultView';
 
@@ -66,7 +71,21 @@ export function CameraScreen() {
     switchCamera,
     toggleTorch,
   } = useCamera();
-  const { reference, isProcessing, error: referenceError, loadReference, dismissError } = useReference();
+  const {
+    reference,
+    isProcessing,
+    error: referenceError,
+    loadReference,
+    loadStoredReference,
+    dismissError,
+  } = useReference();
+  const {
+    references: savedReferences,
+    status: libraryStatus,
+    refresh: refreshLibrary,
+    add: addReference,
+    remove: removeReference,
+  } = useReferenceLibrary();
   const countdown = useCountdown();
 
   /** Live size of the stage in CSS pixels — the overlay math needs it. */
@@ -87,15 +106,42 @@ export function CameraScreen() {
   /** Object URL of the photo in the preview; kept in a ref so cleanup can free it. */
   const photoUrlRef = useRef<string | null>(null);
 
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryNote, setLibraryNote] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(
+    null,
+  );
+  /** Id of the saved library reference on the overlay (set once its auto-save finishes). */
+  const [activeLibraryId, setActiveLibraryId] = useState<string | undefined>(undefined);
+  /** Auto-save requests get a number so an older, slower save can't overwrite a newer note. */
+  const librarySaveRequestRef = useRef(0);
+
   // Free the preview URL when leaving the camera screen.
   useEffect(() => {
     return () => {
       if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current);
       photoUrlRef.current = null;
+      librarySaveRequestRef.current += 1;
     };
   }, []);
 
   const goHome = () => navigate('/');
+
+  /** Best-effort auto-save: a full or blocked library never blocks the overlay. */
+  const rememberReference = async (image: ReferenceImage) => {
+    const requestId = ++librarySaveRequestRef.current;
+    setLibraryNote(null);
+    const result = await addReference({
+      blob: image.blob,
+      width: image.width,
+      height: image.height,
+      createdAt: Date.now(),
+      name: image.name,
+    });
+    if (requestId !== librarySaveRequestRef.current) return;
+    setActiveLibraryId(result.status === 'saved' ? result.reference.id : undefined);
+    const text = referenceSaveMessage(result.status);
+    if (text) setLibraryNote({ tone: result.status === 'saved' ? 'ok' : 'warn', text });
+  };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -106,6 +152,27 @@ export function CameraScreen() {
     // A new reference starts centered and unflipped; opacity and grid stay as set.
     setTransform(DEFAULT_TRANSFORM);
     setOverlayVisible(true);
+    // Its library id arrives only if the best-effort auto-save succeeds.
+    setActiveLibraryId(undefined);
+    void rememberReference(loaded);
+  };
+
+  /** Reuse a saved reference without re-encoding or saving a duplicate copy. */
+  const handleSelectStoredReference = (stored: StoredReference) => {
+    librarySaveRequestRef.current += 1;
+    setLibraryOpen(false);
+    const loaded = loadStoredReference(stored);
+    if (!loaded) return;
+    setTransform(DEFAULT_TRANSFORM);
+    setOverlayVisible(true);
+    setActiveLibraryId(stored.id);
+    setLibraryNote(null);
+  };
+
+  /** Picking a new file from inside the library sheet: close the sheet, then load it. */
+  const handleLibraryPickFile = (event: ChangeEvent<HTMLInputElement>) => {
+    setLibraryOpen(false);
+    void handleFileChange(event);
   };
 
   /** Copies the current camera frame into a JPEG of the chosen shape and opens the preview. */
@@ -185,8 +252,8 @@ export function CameraScreen() {
       {/* While the photo preview is open, everything behind it is inert and hidden from assistive tech. */}
       <div
         className="flex min-h-0 flex-1 flex-col"
-        inert={photo || shapeOpen ? true : undefined}
-        aria-hidden={photo || shapeOpen ? true : undefined}
+        inert={photo || shapeOpen || libraryOpen ? true : undefined}
+        aria-hidden={photo || shapeOpen || libraryOpen ? true : undefined}
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-transparent pt-safe pr-safe pl-safe md:border-line">
           <div className="flex h-16 items-center pl-4">
@@ -299,6 +366,8 @@ export function CameraScreen() {
                   canReset={!isDefaultTransform(transform)}
                   onReset={() => setTransform(DEFAULT_TRANSFORM)}
                   onPickFile={handleFileChange}
+                  onOpenLibrary={() => setLibraryOpen(true)}
+                  libraryCount={savedReferences.length}
                   disabled={isProcessing || isBusy}
                 />
               ) : (
@@ -329,11 +398,34 @@ export function CameraScreen() {
                     )}
                     {isProcessing ? 'Preparing photo…' : 'Add reference photo'}
                   </label>
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => setLibraryOpen(true)}
+                    disabled={pickerDisabled}
+                  >
+                    <Library className="size-5" aria-hidden="true" />
+                    Reference library
+                    {savedReferences.length > 0 ? ` (${savedReferences.length})` : ''}
+                  </Button>
                   {/* The hint is hidden on very short screens so the camera view keeps its size. */}
                   <p className="text-center text-[13px] leading-snug text-faint [@media(max-height:620px)]:hidden">
                     Pick a pose you want to copy — it appears over the camera so you can line up with it.
                   </p>
                 </div>
+              )}
+
+              {libraryNote && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className={cn(
+                    'text-center text-[13px] leading-snug',
+                    libraryNote.tone === 'ok' ? 'text-faint' : 'text-danger',
+                  )}
+                >
+                  {libraryNote.text}
+                </p>
               )}
 
               <CaptureBar
@@ -361,6 +453,23 @@ export function CameraScreen() {
             setShapeOpen(false);
           }}
           onClose={() => setShapeOpen(false)}
+        />
+      )}
+
+      {libraryOpen && !photo && !shapeOpen && (
+        <ReferenceLibrarySheet
+          status={libraryStatus}
+          references={savedReferences}
+          activeId={
+            savedReferences.some((item) => item.id === activeLibraryId)
+              ? activeLibraryId
+              : undefined
+          }
+          onRetry={() => void refreshLibrary()}
+          onSelect={handleSelectStoredReference}
+          onDelete={removeReference}
+          onPickFile={handleLibraryPickFile}
+          onClose={() => setLibraryOpen(false)}
         />
       )}
 

@@ -13,6 +13,14 @@ match the pose, and capture. No account, no backend — every photo stays on you
 > share, Retake), and offline PWA support (installable app, service worker,
 > "Ready to work offline" and "New version ready → Reload" notices).
 >
+> **Phase 2A complete** — **My Photos** gallery (newest-first grid, full-screen
+> viewer, download, share where supported, delete with confirmation, loading /
+> empty / error states) and the **saved reference library** (uploaded references
+> auto-save best-effort without blocking the overlay, reusable from the camera,
+> deletable with confirmation). No database version bump — existing photos and
+> references are untouched. Phase 2B (original SVG poses + offline guides) and
+> Phase 2C (AI pose matching) are planned, not implemented.
+>
 > **Live app:** https://sudarshan002006.github.io/POSEMATCH/
 
 ---
@@ -104,7 +112,7 @@ still runs at the root (`http://localhost:5173/`).
 | `npm run preview` | Serve the production build locally at `http://localhost:4173/POSEMATCH/` (includes the service worker) |
 | `npm run preview:https` | Serve the production build over HTTPS on your Wi-Fi |
 | `npm run deploy` | Build and publish the app to GitHub Pages (`gh-pages` branch) |
-| `npm test` | Run the unit tests once (overlay geometry, upload checks, capture crops, photo shapes) |
+| `npm test` | Run the unit tests once (overlay geometry, upload checks, capture crops, photo shapes, gallery helpers, reference library saving, share support) |
 | `npm run test:watch` | Re-run the unit tests while you edit |
 | `npm run lint` | Run the oxlint code checker |
 
@@ -117,7 +125,7 @@ scripts/
 └─ prepare-pages.mjs       adds .nojekyll + 404.html for GitHub Pages
 src/
 ├─ main.tsx                 mounts React + router, loads the font and CSS
-├─ App.tsx                  routes: / → Home, /camera → Camera
+├─ App.tsx                  routes: / → Home, /camera → Camera, /photos → My Photos
 ├─ index.css                Tailwind v4 + design tokens (colors, motion, safe areas)
 ├─ vite-env.d.ts            Vite + vite-plugin-pwa client types
 ├─ components/
@@ -126,12 +134,16 @@ src/
 │  └─ ui/                   Button (+ buttonStyles), IconButton, Spinner
 ├─ features/
 │  ├─ home/                 HomeScreen + SVG illustration
+│  ├─ gallery/
+│  │  ├─ GalleryScreen.tsx  My Photos: loading / empty / error, newest-first grid
+│  │  └─ PhotoViewer.tsx    full-screen viewer: Download / Share / Delete + confirm
 │  └─ camera/
 │     ├─ CameraScreen.tsx   layout + state (overlay, grid, shape, timer, captured photo)
 │     ├─ CameraStage.tsx    the photo-shaped frame: video · overlay · grid · countdown · loading
 │     ├─ CameraError.tsx    friendly camera error screens
 │     ├─ ReferenceOverlay.tsx  the transparent photo + drag/pinch handling
-│     ├─ OverlayPanel.tsx   thumbnail, opacity slider, eye/flip/size/reset
+│     ├─ ReferenceLibrarySheet.tsx  saved reference library: reuse, upload, delete
+│     ├─ OverlayPanel.tsx   thumbnail, library, opacity slider, eye/flip/size/reset
 │     ├─ CaptureBar.tsx     timer chip · shutter · grid toggle
 │     ├─ CountdownBadge.tsx self-timer number + Cancel
 │     ├─ AspectSheet.tsx    "Photo shape" bottom sheet (3:4, 4:3, 1:1, 9:16, 16:9)
@@ -140,13 +152,17 @@ src/
 ├─ hooks/
 │  ├─ useCamera.ts          getUserMedia lifecycle: start, switch, errors, background
 │  ├─ useReference.ts       turns a picked file into a ready-to-show reference
+│  ├─ useReferenceLibrary.ts  saved reference list: load, add, remove
+│  ├─ useDialogFocus.ts     modal focus: initial focus, Tab trap, Escape, restore
 │  ├─ useCountdown.ts       drift-free 3 s / 10 s self-timer
 │  └─ useElementSize.ts     measures the stage (ResizeObserver)
 └─ lib/
    ├─ aspect.ts             photo shape presets + "fit inside the stage" CSS math + tests
    ├─ capture.ts            centre-crop to the chosen shape, mirror for selfies, JPEG + tests
-   ├─ db.ts                 IndexedDB (photos + references stores)
-   ├─ share.ts              share sheet with download fallback, dated file names
+   ├─ db.ts                 IndexedDB v2 (photos, references, settings); no migration in 2A
+   ├─ gallery.ts            My Photos formatting + downloadable file helpers + tests
+   ├─ referenceLibrary.ts   quota-safe reference auto-save, display names + tests
+   ├─ share.ts              share sheet with download fallback, dated file names + tests
    ├─ cameraSupport.ts      support checks + human-readable camera error messages
    ├─ geometry.ts           pure overlay math (fit, drag, pinch, scale, flip) + tests
    ├─ image.ts              upload checks, EXIF-aware decode, downscale to 2048px + tests
@@ -243,10 +259,45 @@ src/
    - **Retake** (or ✕) — returns to the live camera with the overlay, grid, shape,
      timer and opacity exactly as you left them.
    - Every successful save also stores a copy in PoseMatch's own IndexedDB `photos`
-     store (for the in-app gallery planned for Phase 2), silently ignored if
-     storage is full or blocked.
+     store, shown in **My Photos**, silently ignored if storage is full or blocked.
 7. **No server.** Nothing is uploaded; the only storage is the browser's IndexedDB
    on this device.
+
+## How My Photos and the saved reference library work (in one minute)
+
+1. **My Photos.** The **My Photos** button on Home (or `/POSEMATCH/photos`) shows
+   every saved photo newest-first in a 2 / 3 / 4-column grid on phones / tablets /
+   desktops. Tapping a photo opens the full-screen viewer with its date and pixel
+   size, **Download**, **Share** (only when the browser can share image files —
+   otherwise a full-width **Download photo** button is shown), and **Delete photo**.
+   Downloads and shares use the same dated `posematch-YYYYMMDD-HHMMSS.jpg` file as
+   the camera preview (`lib/gallery.ts`, `lib/share.ts`).
+2. **Deleting.** Deleting a photo always asks "Delete this photo?" first, with
+   **Keep photo** focused by default. Confirming removes only that record from
+   IndexedDB; other photos and references are untouched. Thumbnails and viewer
+   images use temporary object URLs that are revoked when no longer needed.
+3. **States and dialogs.** My Photos has a loading state, an empty state that
+   points to **Start Posing**, and an error state with **Try again** if IndexedDB
+   can't be read. The viewer and the library sheet take focus when opened, keep
+   `Tab` inside, close on `Escape`, and return focus to the control that opened
+   them (`hooks/useDialogFocus.ts`).
+4. **Saved reference library.** A reference photo that passes the upload checks is
+   auto-saved to the existing IndexedDB `references` store (no database version
+   bump). Saving is best-effort: if storage is full or blocked, the reference still
+   appears over the camera and a short note explains it wasn't saved. A successful
+   auto-save does not trigger the persistent-storage prompt.
+5. **Reusing and deleting references.** With a reference loaded, the library icon
+   beside the thumbnail opens the **Reference library** sheet; before any
+   reference is loaded, the **Reference library** button on the camera's empty
+   state opens it. Pick a saved reference to put it straight on the overlay
+   without re-encoding or saving a duplicate, upload a new photo from the sheet,
+   or delete a saved reference after confirmation. If the reference on the overlay
+   is deleted from the library, it stays on the camera until you leave. The sheet
+   has its own loading, empty and error states (with **Try again** and the upload
+   option still available).
+6. **Storage safety.** Phase 2A uses the existing `photos`, `references` and
+   `settings` stores as-is: no migration, no bulk deletes, and every delete
+   removes only the single record the user confirmed.
 
 ## How offline / install works (in one minute)
 
@@ -256,7 +307,8 @@ src/
    latest files.
 2. **App shell cached.** The service worker precaches the HTML, JS, CSS, fonts,
    icons and manifest on the first visit. After that, Home, the camera screen, the
-   overlay and capturing all start without a network connection.
+   overlay, capturing, My Photos and the saved reference library all start without
+   a network connection (deep links like `/POSEMATCH/photos` included).
 3. **Notices (`PwaStatus`).** The first time the cache is ready, a small toast says
    **"Ready to work offline"** and hides itself after a few seconds. When a new build
    is published, the new worker installs in the background and a **"New version
@@ -270,6 +322,18 @@ src/
 5. **GitHub Pages base.** Because the site is served from `/POSEMATCH/`,
    `vite.config.ts` sets that base for builds, the manifest `start_url` / `scope` /
    icons and the workbox navigation fallback, and the router gets the same basename.
+
+## Phone test checklist — Phase 2A (My Photos + reference library)
+
+- [ ] On Home, **My Photos** sits below **Start Posing** and opens the gallery; with no saved photos you see the **No photos yet** state and a **Start Posing** button.
+- [ ] Save a photo from the camera preview, return Home → **My Photos**: the photo is listed newest-first with its date. Tap it → the full-screen viewer shows the photo, date, size, **Download** (and **Share** if your browser can share files), and **Delete photo**.
+- [ ] **Download** saves a `posematch-…jpg` copy; **Share** opens the device share sheet, and closing it shows "Not shared" without deleting or downloading anything.
+- [ ] **Delete photo** → "Delete this photo?" with **Keep photo** focused. **Keep photo** keeps it; **Delete photo** removes only that photo and shows "Photo deleted from this device." Other photos remain.
+- [ ] In the camera, upload a reference photo → the overlay appears and a note says "Saved to your reference library." Tap the library icon beside the thumbnail → the saved reference is listed as active; tap it to reuse it.
+- [ ] Before adding a reference, the **Reference library** button under **Add reference photo** opens the same sheet (empty state explains that uploads are saved automatically). Use **Upload new photo** there to add and save one.
+- [ ] In the library sheet, tap the trash icon on a saved tile → "Delete saved reference?" with **Keep it** focused. **Delete reference** removes only that saved reference; the photo gallery is untouched.
+- [ ] If device storage is full, uploading a reference still shows the overlay, with a non-blocking note saying it wasn't saved to the library.
+- [ ] Optional (computer): `Esc` closes the gallery viewer and the library sheet; `Tab` stays inside the open dialog; focus returns to the tile or button that opened it.
 
 ## Phone test checklist — Checkpoint 4 (PWA)
 

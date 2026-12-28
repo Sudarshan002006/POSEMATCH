@@ -30,6 +30,19 @@ export function canShareFiles(file: File): boolean {
   );
 }
 
+/**
+ * True when this browser can open its share sheet with an image file.
+ * Checked with a tiny probe file because some browsers expose navigator.share
+ * but cannot share files.
+ */
+export function supportsFileSharing(): boolean {
+  try {
+    return canShareFiles(new File([new Blob()], 'probe.jpg', { type: 'image/jpeg' }));
+  } catch {
+    return false;
+  }
+}
+
 /** Saves the file through the browser's normal download mechanism. */
 export function downloadFile(file: File): void {
   const url = URL.createObjectURL(file);

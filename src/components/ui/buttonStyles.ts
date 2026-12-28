@@ -1,6 +1,6 @@
 import { cn } from '../../lib/cn';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'md' | 'lg';
 
 const base =
@@ -12,6 +12,7 @@ const variants: Record<ButtonVariant, string> = {
   primary: 'bg-text text-bg hover:bg-text/90',
   secondary: 'border border-line bg-raised text-text hover:bg-raised-hover',
   ghost: 'text-muted hover:bg-raised hover:text-text',
+  danger: 'bg-danger text-bg hover:bg-danger/90',
 };
 
 const sizes: Record<ButtonSize, string> = {
