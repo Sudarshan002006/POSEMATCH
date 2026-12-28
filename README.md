@@ -6,13 +6,14 @@ PoseMatch is a mobile-first web app (PWA) for people who don't know how to pose.
 Upload a reference photo, see it as a transparent overlay on your live camera,
 match the pose, and capture. No account, no backend — every photo stays on your device.
 
-> **Status:** Checkpoint 3 of 4 (Phase 1 / MVP) is built — project foundation,
-> Home screen, live camera (rear by default, front/rear switch, error screens),
-> the reference overlay (upload, drag/pinch, flip, resize, opacity, show/hide,
-> rule-of-thirds grid), and capturing: shutter button, photo shape (3:4, 4:3, 1:1,
-> 9:16, 16:9), 3 s / 10 s self-timer, preview, saving (Download photo on Android
-> and computers, Save to Gallery through the share sheet on iPhone, plus Share),
-> and Retake. Offline PWA support comes in Checkpoint 4.
+> **Status:** Phase 1 (MVP) complete — Home screen, live camera (rear by default,
+> front/rear switch, error screens), the reference overlay (upload, drag/pinch,
+> flip, resize, opacity, show/hide, rule-of-thirds grid), capturing (shutter,
+> photo shape 3:4 / 4:3 / 1:1 / 9:16 / 16:9, 3 s / 10 s self-timer, preview, save /
+> share, Retake), and offline PWA support (installable app, service worker,
+> "Ready to work offline" and "New version ready → Reload" notices).
+>
+> **Live app:** https://sudarshan002006.github.io/POSEMATCH/
 
 ---
 
@@ -73,6 +74,24 @@ dev server, so phones see no warning at all.
 
 (Any similar tool works, e.g. ngrok. The Vite config already allows tunnel hostnames.)
 
+## Publish updates to GitHub Pages
+
+The live app is hosted for free on GitHub Pages at
+**https://sudarshan002006.github.io/POSEMATCH/**.
+
+```bash
+npm run deploy
+```
+
+This builds the app, adds `.nojekyll` and a `404.html` fallback (so opening
+`/POSEMATCH/camera` directly still works), and publishes the `dist/` folder to the
+`gh-pages` branch. GitHub Pages is set to serve from that branch. The `main`
+branch holds the source code.
+
+Note: the site lives in a sub-folder, so `vite.config.ts` builds asset URLs under
+`/POSEMATCH/`, and `main.tsx` gives the router the same base path. `npm run dev`
+still runs at the root (`http://localhost:5173/`).
+
 ---
 
 ## Scripts
@@ -82,8 +101,9 @@ dev server, so phones see no warning at all.
 | `npm run dev` | Dev server on `http://localhost:5173` (computer only) |
 | `npm run dev:https` | Dev server over HTTPS on your Wi-Fi, for testing on phones |
 | `npm run build` | Type-check and build the production files into `dist/` |
-| `npm run preview` | Serve the production build locally |
+| `npm run preview` | Serve the production build locally at `http://localhost:4173/POSEMATCH/` (includes the service worker) |
 | `npm run preview:https` | Serve the production build over HTTPS on your Wi-Fi |
+| `npm run deploy` | Build and publish the app to GitHub Pages (`gh-pages` branch) |
 | `npm test` | Run the unit tests once (overlay geometry, upload checks, capture crops, photo shapes) |
 | `npm run test:watch` | Re-run the unit tests while you edit |
 | `npm run lint` | Run the oxlint code checker |
@@ -91,12 +111,18 @@ dev server, so phones see no warning at all.
 ## Project structure
 
 ```
+public/                     icon.svg + app icons (192/512 any, 192/512 maskable, apple-touch 180)
+scripts/
+├─ generate-icons.mjs      regenerates the PNG icons from the SVG motif (headless Chrome)
+└─ prepare-pages.mjs       adds .nojekyll + 404.html for GitHub Pages
 src/
 ├─ main.tsx                 mounts React + router, loads the font and CSS
 ├─ App.tsx                  routes: / → Home, /camera → Camera
 ├─ index.css                Tailwind v4 + design tokens (colors, motion, safe areas)
+├─ vite-env.d.ts            Vite + vite-plugin-pwa client types
 ├─ components/
 │  ├─ BrandMark.tsx         logo mark
+│  ├─ PwaStatus.tsx         service-worker registration + offline/update notices
 │  └─ ui/                   Button (+ buttonStyles), IconButton, Spinner
 ├─ features/
 │  ├─ home/                 HomeScreen + SVG illustration
@@ -221,6 +247,40 @@ src/
      storage is full or blocked.
 7. **No server.** Nothing is uploaded; the only storage is the browser's IndexedDB
    on this device.
+
+## How offline / install works (in one minute)
+
+1. **Production only.** `npm run build` generates the web app manifest, the app
+   icons and `sw.js` (a Workbox service worker) through `vite-plugin-pwa`.
+   `npm run dev` never registers a service worker, so development always loads the
+   latest files.
+2. **App shell cached.** The service worker precaches the HTML, JS, CSS, fonts,
+   icons and manifest on the first visit. After that, Home, the camera screen, the
+   overlay and capturing all start without a network connection.
+3. **Notices (`PwaStatus`).** The first time the cache is ready, a small toast says
+   **"Ready to work offline"** and hides itself after a few seconds. When a new build
+   is published, the new worker installs in the background and a **"New version
+   ready"** toast appears with a **Reload** button; tapping it switches to the new
+   version (`skipWaiting` is only triggered by the user).
+4. **Install.** On Android Chrome use **Menu → Install app / Add to Home screen**;
+   on iPhone Safari use **Share → Add to Home Screen**. The app opens full-screen
+   using the PoseMatch icon. Installation needs HTTPS — the GitHub Pages URL above
+   is already HTTPS, so that is the easiest way to install on a phone. (A
+   self-signed dev certificate is not reliable for installing / service workers.)
+5. **GitHub Pages base.** Because the site is served from `/POSEMATCH/`,
+   `vite.config.ts` sets that base for builds, the manifest `start_url` / `scope` /
+   icons and the workbox navigation fallback, and the router gets the same basename.
+
+## Phone test checklist — Checkpoint 4 (PWA)
+
+- [ ] Open **https://sudarshan002006.github.io/POSEMATCH/** in Chrome (Android) or Safari (iPhone). The Home screen appears with its styles (not a blank page).
+- [ ] After a few seconds a small **"Ready to work offline"** notice appears near the top, then disappears on its own.
+- [ ] **Android install:** Chrome menu (⋮) → **Install app** (or **Add to Home screen**) → open PoseMatch from the home screen. It opens full-screen with the PoseMatch icon and no browser bar.
+- [ ] **iPhone install:** Safari → Share → **Add to Home Screen** → open the new icon from the home screen.
+- [ ] Turn on **Airplane Mode** (or turn off Wi-Fi/data), close and reopen the installed app: Home loads, **Start Posing** opens the camera, the overlay and capture/save still work.
+- [ ] Turn the network back on and reopen the app: it still works normally.
+- [ ] Optional (update toast): after a new version is deployed, open the app online, wait a moment, then tap **Reload** in the "New version ready" notice — the updated app loads. Tapping **✕** keeps the old version until the next reload.
+- [ ] Optional (computer): `npm run build` → `npm run preview` → open `http://localhost:4173/POSEMATCH/`; in DevTools → Application → Service Workers you can see `sw.js` activated for `/POSEMATCH/`.
 
 ## Phone test checklist — Checkpoint 3
 
