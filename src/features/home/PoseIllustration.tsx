@@ -15,7 +15,7 @@ export function PoseIllustration({ className }: PoseIllustrationProps) {
       className={cn(
         // 46% of the screen width on phones, but never taller than ~35% of the screen height.
         'relative aspect-[3/4] w-[min(46vw,26dvh,188px)] min-w-[112px] overflow-hidden rounded-[28px] border border-line bg-surface',
-        'shadow-[0_30px_70px_-30px_rgba(0,0,0,0.95)]',
+        'shadow-2xl',
         className,
       )}
       aria-hidden="true"
@@ -37,7 +37,7 @@ export function PoseIllustration({ className }: PoseIllustrationProps) {
         </defs>
 
         {/* Rule-of-thirds guides */}
-        <g stroke="rgb(255 255 255 / 0.06)" strokeWidth="1">
+        <g stroke="var(--color-line-strong)" strokeWidth="1">
           <path d="M100 0v400M200 0v400M0 133.33h300M0 266.67h300" />
         </g>
 

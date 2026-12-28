@@ -79,7 +79,7 @@ export function PwaStatus() {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-auto flex animate-fade-in items-center gap-1.5 rounded-full border border-line-strong bg-raised py-1.5 pr-1.5 pl-4 text-sm text-text shadow-[0_10px_30px_rgb(0_0_0/0.55)]"
+        className="pointer-events-auto flex animate-fade-in items-center gap-1.5 rounded-full border border-line-strong bg-raised py-1.5 pr-1.5 pl-4 text-sm text-text shadow-xl"
       >
         <span className="whitespace-nowrap">{notice === 'update' ? 'New version ready' : 'Ready to work offline'}</span>
         {notice === 'update' && (

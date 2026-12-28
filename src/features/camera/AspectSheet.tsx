@@ -37,8 +37,14 @@ export function AspectSheet({ value, onChange, onClose }: AspectSheetProps) {
     return () => document.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
+  // Give focus back to the shape button that opened this sheet.
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => previous?.focus();
+  }, []);
+
   return (
-    <div className="absolute inset-0 z-30 flex flex-col justify-end">
+    <div className="absolute inset-0 z-30 flex flex-col items-center justify-end sm:justify-center sm:p-4">
       <button
         type="button"
         aria-label="Close photo shape picker"
@@ -51,7 +57,7 @@ export function AspectSheet({ value, onChange, onClose }: AspectSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Photo shape"
-        className="relative animate-fade-up rounded-t-[28px] border-t border-line bg-surface px-4 pt-4 pb-safe"
+        className="relative w-full max-w-md animate-fade-up rounded-t-[28px] border-t border-line bg-surface px-4 pt-4 pb-safe shadow-2xl sm:rounded-[28px] sm:border sm:pb-4"
       >
         <div className="mx-auto w-full max-w-sm pb-3">
           <div className="flex items-center justify-between pb-3">

@@ -89,6 +89,7 @@ export function OverlayPanel({
           onChange={(event) => onOpacityChange(Number(event.target.value))}
           disabled={disabled}
           aria-label="Overlay opacity"
+          aria-valuetext={`${opacityPercent}%`}
           className="range-amber min-w-0 flex-1"
           style={{ '--fill': `${fillPercent}%` } as CSSProperties}
         />
@@ -109,7 +110,13 @@ export function OverlayPanel({
           {visible ? <Eye className="size-5" aria-hidden="true" /> : <EyeOff className="size-5" aria-hidden="true" />}
         </IconButton>
 
-        <IconButton label="Flip overlay left to right" onClick={onFlip} disabled={disabled} active={flipped}>
+        <IconButton
+          label="Flip overlay left to right"
+          onClick={onFlip}
+          disabled={disabled}
+          active={flipped}
+          aria-pressed={flipped}
+        >
           <FlipHorizontal2 className="size-5" aria-hidden="true" />
         </IconButton>
 

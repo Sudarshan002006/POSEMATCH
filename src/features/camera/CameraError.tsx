@@ -74,13 +74,13 @@ export function CameraError({ error, onRetry, onBack }: CameraErrorProps) {
 
       <footer className="mx-auto w-full max-w-sm shrink-0 px-6 pb-safe">
         <div className="flex flex-col gap-2 pb-4">
-          {RETRYABLE[error.kind] && (
-            <Button size="lg" onClick={onRetry}>
+          {RETRYABLE[error.kind] ? (
+            <Button size="lg" onClick={onRetry} autoFocus>
               <RotateCw className="size-[18px]" aria-hidden="true" />
               Try Again
             </Button>
-          )}
-          <Button size="lg" variant={RETRYABLE[error.kind] ? 'ghost' : 'secondary'} onClick={onBack}>
+          ) : null}
+          <Button size="lg" variant={RETRYABLE[error.kind] ? 'ghost' : 'secondary'} onClick={onBack} autoFocus={!RETRYABLE[error.kind]}>
             Back to Home
           </Button>
         </div>

@@ -48,6 +48,16 @@ export function cameraSupportIssue(): CameraErrorInfo | null {
   return null;
 }
 
+/** Shown when a running camera stream ends unexpectedly (unplugged, taken by the OS). */
+export function cameraDisconnectedError(): CameraErrorInfo {
+  return {
+    kind: 'no-camera',
+    title: 'Camera disconnected',
+    message: 'The camera stopped while PoseMatch was using it. It may have been unplugged or taken by another app.',
+    tips: ['Reconnect the camera or close other camera apps.', 'Then tap Try Again to reopen the preview.'],
+  };
+}
+
 /** Turns whatever getUserMedia threw into a message a human can act on. */
 export function describeCameraError(error: unknown): CameraErrorInfo {
   const name = error instanceof DOMException ? error.name : '';

@@ -35,6 +35,35 @@
   --animate-ghost-drift: ghost-drift 5s ease-in-out infinite alternate;
 }
 
+/* ---------------------------------------------------------------------------
+   Light theme.
+   Same token names, overridden on <html data-theme="light">. Tailwind's
+   utilities read these variables, so every component switches automatically.
+   One unlayered rule wins over the tokens declared in `@theme` (theme layer).
+--------------------------------------------------------------------------- */
+:root[data-theme="light"] {
+  --color-bg: #f7f5f0;
+  --color-surface: #ffffff;
+  --color-raised: #efece4;
+  --color-raised-hover: #e6e1d6;
+
+  --color-line: rgb(24 20 12 / 0.1);
+  --color-line-strong: rgb(24 20 12 / 0.22);
+
+  --color-text: #191712;
+  --color-muted: #5f5a50;
+  --color-faint: #777164;
+
+  /* Deeper amber keeps text and icons readable on light surfaces. */
+  --color-accent: #9a5200;
+  --color-accent-soft: rgb(154 82 0 / 0.12);
+  --color-accent-ink: #ffffff;
+  --color-danger: #b42318;
+  --color-danger-soft: rgb(180 35 24 / 0.1);
+
+  color-scheme: light;
+}
+
 @keyframes fade-up {
   from {
     opacity: 0;

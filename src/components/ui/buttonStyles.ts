@@ -9,7 +9,7 @@ const base =
   'disabled:pointer-events-none disabled:opacity-40';
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-text text-bg hover:bg-white',
+  primary: 'bg-text text-bg hover:bg-text/90',
   secondary: 'border border-line bg-raised text-text hover:bg-raised-hover',
   ghost: 'text-muted hover:bg-raised hover:text-text',
 };

@@ -11,6 +11,7 @@ import { useReference } from '../../hooks/useReference';
 import { aspectValue, DEFAULT_ASPECT, type AspectRatio } from '../../lib/aspect';
 import { cn } from '../../lib/cn';
 import { CaptureError, capturePhoto } from '../../lib/capture';
+import { primeCaptureAudio, triggerCaptureFeedback } from '../../lib/feedback';
 import {
   DEFAULT_TRANSFORM,
   OVERLAY_SCALE_STEP,
@@ -22,6 +23,7 @@ import {
   type OverlayTransform,
 } from '../../lib/geometry';
 import { DEFAULT_OVERLAY_OPACITY } from '../../lib/overlay';
+import { useSettings } from '../../lib/settings';
 import { AspectSheet } from './AspectSheet';
 import { CameraError } from './CameraError';
 import { CameraStage } from './CameraStage';
@@ -45,14 +47,29 @@ type TimerChoice = (typeof TIMER_CHOICES)[number];
  *   showGrid        rule-of-thirds guide on/off
  *   timerSeconds    0 / 3 / 10 — self-timer delay
  *   photo           the freshly captured photo shown in ResultView (null = live camera)
+ *
+ * Layout: single column on phones; on tablets and computers the stage and the
+ * control deck sit side by side.
  */
 export function CameraScreen() {
   const navigate = useNavigate();
-  const { videoRef, status, error, facing, hasMultipleCameras, retry, switchCamera } = useCamera();
+  const settings = useSettings();
+  const {
+    videoRef,
+    status,
+    error,
+    facing,
+    hasMultipleCameras,
+    torchSupported,
+    torchOn,
+    retry,
+    switchCamera,
+    toggleTorch,
+  } = useCamera();
   const { reference, isProcessing, error: referenceError, loadReference, dismissError } = useReference();
   const countdown = useCountdown();
 
-  /** Live size of the 3:4 stage in CSS pixels — the overlay math needs it. */
+  /** Live size of the stage in CSS pixels — the overlay math needs it. */
   const stage = useElementSize<HTMLDivElement>();
 
   const [transform, setTransform] = useState<OverlayTransform>(DEFAULT_TRANSFORM);
@@ -91,7 +108,7 @@ export function CameraScreen() {
     setOverlayVisible(true);
   };
 
-  /** Copies the current camera frame into a new 3:4 JPEG and opens the preview. */
+  /** Copies the current camera frame into a JPEG of the chosen shape and opens the preview. */
   const takePhoto = async () => {
     const video = videoRef.current;
     if (!video) return;
@@ -103,6 +120,7 @@ export function CameraScreen() {
       if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current);
       photoUrlRef.current = url;
       setPhoto({ ...frame, url, createdAt: Date.now() });
+      triggerCaptureFeedback(settings);
     } catch (err) {
       setCaptureError(err instanceof CaptureError ? err.message : "Couldn't take the photo. Try again.");
     } finally {
@@ -151,6 +169,8 @@ export function CameraScreen() {
       countdown.cancel(); // tapping the amber shutter cancels the countdown
       return;
     }
+    // Unlock audio during this tap so the shutter click can still play after a timer.
+    if (settings.captureSound) primeCaptureAudio();
     if (timerSeconds > 0) {
       countdown.start(timerSeconds, () => {
         void takePhoto();
@@ -168,7 +188,7 @@ export function CameraScreen() {
         inert={photo || shapeOpen ? true : undefined}
         aria-hidden={photo || shapeOpen ? true : undefined}
       >
-        <header className="flex shrink-0 items-center gap-2 pt-safe pr-safe pl-safe">
+        <header className="flex shrink-0 items-center gap-2 border-b border-transparent pt-safe pr-safe pl-safe md:border-line">
           <div className="flex h-16 items-center pl-4">
             <IconButton label="Close camera and go back" onClick={goHome}>
               <X className="size-5" aria-hidden="true" />
@@ -215,116 +235,122 @@ export function CameraScreen() {
           </div>
         </header>
 
-        {/* The `[container-type:size]` makes this <main> a size container so the
-            stage inside can size itself from cqw/cqh units (see CameraStage). */}
-        <main className="flex min-h-0 flex-1 items-center justify-center px-3 py-2 [container-type:size]">
-          <CameraStage
-            stageRef={stage.ref}
-            videoRef={videoRef}
-            aspect={aspect}
-            mirrored={isFront}
-            loading={!isLive}
-            showGrid={showGrid}
-            hud={isCountingDown ? <CountdownBadge seconds={countdown.remaining ?? 0} onCancel={countdown.cancel} /> : null}
-          >
-            {reference && (
-              <ReferenceOverlay
-                image={reference}
-                stageWidth={stage.width}
-                stageHeight={stage.height}
-                transform={transform}
-                onTransformChange={setTransform}
-                opacity={opacityPercent / 100}
-                visible={overlayVisible}
-              />
-            )}
-          </CameraStage>
-        </main>
-
-        <footer className="shrink-0 px-4 pb-safe">
-          <div className="mx-auto flex w-full max-w-sm flex-col gap-2.5 pt-1 pb-3">
-            {errorMessage && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-2xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-text"
-              >
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
-                <p className="min-w-0 flex-1 py-0.5 leading-snug">{errorMessage}</p>
-                <button
-                  type="button"
-                  onClick={dismissMessages}
-                  aria-label="Dismiss message"
-                  className="-my-1 -mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-text"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            {reference ? (
-              <OverlayPanel
-                reference={reference}
-                opacityPercent={opacityPercent}
-                onOpacityChange={setOpacityPercent}
-                visible={overlayVisible}
-                onToggleVisible={() => setOverlayVisible((value) => !value)}
-                flipped={transform.flipX}
-                onFlip={() => setTransform((current) => toggleFlip(current))}
-                atMinScale={isAtMinScale(transform)}
-                atMaxScale={isAtMaxScale(transform)}
-                onSmaller={() => setTransform((current) => scaleBy(current, 1 / OVERLAY_SCALE_STEP))}
-                onBigger={() => setTransform((current) => scaleBy(current, OVERLAY_SCALE_STEP))}
-                canReset={!isDefaultTransform(transform)}
-                onReset={() => setTransform(DEFAULT_TRANSFORM)}
-                onPickFile={handleFileChange}
-                disabled={isProcessing || isBusy}
-              />
-            ) : (
-              <div className="flex flex-col items-center gap-2.5">
-                {/* <label> + hidden file input = native photo picker on every phone,
-                    and a real keyboard-focusable control on a computer. */}
-                <label
-                  className={buttonClassName({
-                    size: 'lg',
-                    className: cn(
-                      'w-full cursor-pointer',
-                      'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
-                      pickerDisabled && 'pointer-events-none opacity-40',
-                    ),
-                  })}
-                >
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={handleFileChange}
-                    disabled={pickerDisabled}
-                  />
-                  {isProcessing ? (
-                    <Spinner className="size-5" />
-                  ) : (
-                    <ImagePlus className="size-5" aria-hidden="true" />
-                  )}
-                  {isProcessing ? 'Preparing photo…' : 'Add reference photo'}
-                </label>
-                {/* The hint is hidden on very short screens so the camera view keeps its size. */}
-                <p className="text-center text-[13px] leading-snug text-faint [@media(max-height:620px)]:hidden">
-                  Pick a pose you want to copy — it appears over the camera so you can line up with it.
-                </p>
-              </div>
-            )}
-
-            <CaptureBar
-              timerSeconds={timerSeconds}
-              onCycleTimer={cycleTimer}
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          {/* The `[container-type:size]` makes this <main> a size container so the
+              stage inside can size itself from cqw/cqh units (see CameraStage). */}
+          <main className="flex min-h-0 flex-1 items-center justify-center px-3 py-2 [container-type:size] md:px-6 md:py-5">
+            <CameraStage
+              stageRef={stage.ref}
+              videoRef={videoRef}
+              aspect={aspect}
+              mirrored={isFront}
+              loading={!isLive}
               showGrid={showGrid}
-              onToggleGrid={() => setShowGrid((value) => !value)}
-              busy={!isLive || isProcessing || capturing}
-              isCountingDown={isCountingDown}
-              onShutter={handleShutter}
-            />
-          </div>
-        </footer>
+              hud={isCountingDown ? <CountdownBadge seconds={countdown.remaining ?? 0} onCancel={countdown.cancel} /> : null}
+            >
+              {reference && (
+                <ReferenceOverlay
+                  image={reference}
+                  stageWidth={stage.width}
+                  stageHeight={stage.height}
+                  transform={transform}
+                  onTransformChange={setTransform}
+                  opacity={opacityPercent / 100}
+                  visible={overlayVisible}
+                />
+              )}
+            </CameraStage>
+          </main>
+
+          {/* Control deck: bottom sheet area on phones, side panel on wider screens. */}
+          <aside className="shrink-0 px-4 pb-safe md:flex md:w-[340px] md:flex-col md:justify-center md:border-l md:border-line md:bg-surface/50 md:px-5 md:pt-5 md:pb-5 lg:w-[380px]">
+            <div className="mx-auto flex w-full max-w-sm flex-col gap-2.5 pt-1 pb-3 md:mx-0 md:max-w-none md:pt-0 md:pb-0">
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-2xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-text"
+                >
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+                  <p className="min-w-0 flex-1 py-0.5 leading-snug">{errorMessage}</p>
+                  <button
+                    type="button"
+                    onClick={dismissMessages}
+                    aria-label="Dismiss message"
+                    className="-my-1 -mr-1 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-text"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {reference ? (
+                <OverlayPanel
+                  reference={reference}
+                  opacityPercent={opacityPercent}
+                  onOpacityChange={setOpacityPercent}
+                  visible={overlayVisible}
+                  onToggleVisible={() => setOverlayVisible((value) => !value)}
+                  flipped={transform.flipX}
+                  onFlip={() => setTransform((current) => toggleFlip(current))}
+                  atMinScale={isAtMinScale(transform)}
+                  atMaxScale={isAtMaxScale(transform)}
+                  onSmaller={() => setTransform((current) => scaleBy(current, 1 / OVERLAY_SCALE_STEP))}
+                  onBigger={() => setTransform((current) => scaleBy(current, OVERLAY_SCALE_STEP))}
+                  canReset={!isDefaultTransform(transform)}
+                  onReset={() => setTransform(DEFAULT_TRANSFORM)}
+                  onPickFile={handleFileChange}
+                  disabled={isProcessing || isBusy}
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-2.5">
+                  {/* <label> + hidden file input = native photo picker on every phone,
+                      and a real keyboard-focusable control on a computer. */}
+                  <label
+                    className={buttonClassName({
+                      size: 'lg',
+                      className: cn(
+                        'w-full cursor-pointer',
+                        'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
+                        pickerDisabled && 'pointer-events-none opacity-40',
+                      ),
+                    })}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleFileChange}
+                      disabled={pickerDisabled}
+                    />
+                    {isProcessing ? (
+                      <Spinner className="size-5" />
+                    ) : (
+                      <ImagePlus className="size-5" aria-hidden="true" />
+                    )}
+                    {isProcessing ? 'Preparing photo…' : 'Add reference photo'}
+                  </label>
+                  {/* The hint is hidden on very short screens so the camera view keeps its size. */}
+                  <p className="text-center text-[13px] leading-snug text-faint [@media(max-height:620px)]:hidden">
+                    Pick a pose you want to copy — it appears over the camera so you can line up with it.
+                  </p>
+                </div>
+              )}
+
+              <CaptureBar
+                timerSeconds={timerSeconds}
+                onCycleTimer={cycleTimer}
+                showGrid={showGrid}
+                onToggleGrid={() => setShowGrid((value) => !value)}
+                torchSupported={torchSupported && isLive}
+                torchOn={torchOn}
+                onToggleTorch={toggleTorch}
+                busy={!isLive || isProcessing || capturing}
+                isCountingDown={isCountingDown}
+                onShutter={handleShutter}
+              />
+            </div>
+          </aside>
+        </div>
       </div>
 
       {shapeOpen && !photo && (

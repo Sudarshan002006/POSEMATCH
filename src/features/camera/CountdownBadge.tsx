@@ -17,13 +17,14 @@ export function CountdownBadge({ seconds, onCancel }: CountdownBadgeProps) {
         aria-hidden="true"
         className="grid size-20 animate-fade-in place-items-center rounded-full bg-black/60 ring-1 ring-white/15"
       >
-        <span className="text-5xl leading-none font-semibold text-accent tabular-nums">{seconds}</span>
+        {/* Fixed colours: this badge always sits on a dark scrim over the video, in both themes. */}
+        <span className="text-5xl leading-none font-semibold text-[#ffb84d] tabular-nums">{seconds}</span>
       </div>
 
       <button
         type="button"
         onClick={onCancel}
-        className="pointer-events-auto h-10 rounded-full bg-black/60 px-5 text-sm font-medium text-text ring-1 ring-white/15 transition-transform duration-150 active:scale-95"
+        className="pointer-events-auto h-10 rounded-full bg-black/60 px-5 text-sm font-medium text-[#f5f4f0] ring-1 ring-white/15 transition-transform duration-150 hover:bg-black/75 active:scale-95"
       >
         Cancel
       </button>

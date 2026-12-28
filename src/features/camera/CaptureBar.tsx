@@ -1,4 +1,4 @@
-import { Grid3x3, Timer } from 'lucide-react';
+import { Flashlight, Grid3x3, Timer } from 'lucide-react';
 import { IconButton } from '../../components/ui/IconButton';
 import { cn } from '../../lib/cn';
 
@@ -8,6 +8,10 @@ interface CaptureBarProps {
   onCycleTimer: () => void;
   showGrid: boolean;
   onToggleGrid: () => void;
+  /** Only true when the open camera reports torch support. */
+  torchSupported: boolean;
+  torchOn: boolean;
+  onToggleTorch: () => void;
   /** True while the camera is starting or a photo is being prepared — the shutter is blocked. */
   busy: boolean;
   /** While true, the shutter turns amber and cancels the countdown instead of starting a new one. */
@@ -18,15 +22,19 @@ interface CaptureBarProps {
 /**
  * The bottom action row, always visible on the camera screen:
  *
- *   [ Timer / 3s / 10s ]      (  shutter  )      [ grid ]
+ *   [ Timer / 3s / 10s ]      (  shutter  )      [ torch?  grid ]
  *
- * Tapping the timer chip cycles Off → 3s → 10s → Off.
+ * Tapping the timer chip cycles Off → 3s → 10s → Off. The torch button
+ * only appears when the active camera supports a flashlight.
  */
 export function CaptureBar({
   timerSeconds,
   onCycleTimer,
   showGrid,
   onToggleGrid,
+  torchSupported,
+  torchOn,
+  onToggleTorch,
   busy,
   isCountingDown,
   onShutter,
@@ -92,7 +100,18 @@ export function CaptureBar({
         />
       </button>
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {torchSupported && (
+          <IconButton
+            label={torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}
+            active={torchOn}
+            aria-pressed={torchOn}
+            onClick={onToggleTorch}
+            disabled={isCountingDown}
+          >
+            <Flashlight className="size-5" aria-hidden="true" />
+          </IconButton>
+        )}
         <IconButton
           label={showGrid ? 'Hide rule-of-thirds grid' : 'Show rule-of-thirds grid'}
           active={showGrid}

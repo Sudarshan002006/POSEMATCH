@@ -1,16 +1,21 @@
 /**
  * On-device storage (IndexedDB, via the tiny `idb` helper).
  *
- * Two stores exist from day one, so the database never needs a risky migration:
+ * Stores:
  *   photos      — every photo you tap "Save" on (Checkpoint 3)
  *   references  — pose reference photos (used by the gallery in Phase 2)
+ *   settings    — user preferences (theme, sound, haptics)
+ *
+ * Version 2 adds the `settings` store. The upgrade only creates stores that are
+ * missing — existing `photos` and `references` are never touched, so saved
+ * photos survive the migration untouched.
  *
  * Photos never leave the device: there is no server and no sync.
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 export const DB_NAME = 'posematch';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export interface StoredPhoto {
   /** Unique id (crypto.randomUUID when available). */
@@ -46,6 +51,10 @@ interface PoseMatchDB extends DBSchema {
     value: StoredReference;
     indexes: { byCreatedAt: number };
   };
+  settings: {
+    key: string;
+    value: unknown;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<PoseMatchDB>> | null = null;
@@ -62,6 +71,9 @@ function getDB(): Promise<IDBPDatabase<PoseMatchDB>> {
         if (!db.objectStoreNames.contains('references')) {
           const references = db.createObjectStore('references', { keyPath: 'id' });
           references.createIndex('byCreatedAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('settings')) {
+          db.createObjectStore('settings');
         }
       },
     }).catch((error: unknown) => {
@@ -98,4 +110,16 @@ export async function listPhotos(): Promise<StoredPhoto[]> {
 export async function deletePhoto(id: string): Promise<void> {
   const db = await getDB();
   await db.delete('photos', id);
+}
+
+/** Gets a value from the settings store. */
+export async function getSetting<T = unknown>(key: string): Promise<T | undefined> {
+  const db = await getDB();
+  return db.get('settings', key) as T | undefined;
+}
+
+/** Saves a value to the settings store. Resolves once the transaction commits. */
+export async function setSetting<T = unknown>(key: string, value: T): Promise<void> {
+  const db = await getDB();
+  await db.put('settings', value, key);
 }

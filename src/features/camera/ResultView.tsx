@@ -1,10 +1,11 @@
 import { Check, Download, Images, RotateCcw, Share2, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/IconButton';
 import { Spinner } from '../../components/ui/Spinner';
 import { fitWidthCss } from '../../lib/aspect';
 import { savePhoto } from '../../lib/db';
+import { isQuotaExceededError, requestPersistentStorage } from '../../lib/persistence';
 import { canShareFiles, downloadFile, photoFileName, shareOrDownload } from '../../lib/share';
 
 /** A freshly captured photo, waiting for the user to save, share, or retake. */
@@ -26,6 +27,15 @@ interface ResultViewProps {
 }
 
 type Working = 'primary' | 'secondary' | null;
+
+type LocalCopy = 'saved' | 'quota' | 'unavailable';
+
+/** Extra note when the in-app copy couldn't be kept; the device copy already succeeded. */
+const STORAGE_NOTES: Record<LocalCopy, string> = {
+  saved: '',
+  quota: " PoseMatch storage is full, so the in-app copy wasn't kept.",
+  unavailable: " The in-app copy couldn't be kept on this device.",
+};
 
 /**
  * Can this browser hand a file to the phone's share/save menu? Checked once
@@ -91,12 +101,22 @@ export function ResultView({ photo, onRetake }: ResultViewProps) {
   /** Secondary action beside Retake: the other export route, when there is one. */
   const secondary = shareSupported ? (primaryIsShare ? 'download' : 'share') : null;
 
+  // Escape closes the preview (same as Retake), unless a save/share is in progress.
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && working === null) onRetake();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [onRetake, working]);
+
   /**
-   * Best-effort copy in PoseMatch's own database. If storage is unavailable
-   * (private mode, full disk) we stay quiet: the photo already reached the
-   * phone's gallery or Downloads, which is what the user asked for.
+   * Best-effort copy in PoseMatch's own database. The device copy is what the
+   * user asked for, so a storage failure never turns the save into an error —
+   * it only adds a short note. After the first successful save we ask the
+   * browser to keep PoseMatch's data persistent (never on launch).
    */
-  const rememberInApp = async () => {
+  const rememberInApp = async (): Promise<LocalCopy> => {
     try {
       await savePhoto({
         blob: photo.blob,
@@ -105,8 +125,10 @@ export function ResultView({ photo, onRetake }: ResultViewProps) {
         mirrored: photo.mirrored,
         createdAt: photo.createdAt,
       });
-    } catch {
-      // Keep the success message — the device copy is what matters most.
+      void requestPersistentStorage();
+      return 'saved';
+    } catch (error) {
+      return isQuotaExceededError(error) ? 'quota' : 'unavailable';
     }
   };
 
@@ -126,23 +148,24 @@ export function ResultView({ photo, onRetake }: ResultViewProps) {
           setNote('Not saved. Tap it again and choose "Save Image" in the share menu.');
           return;
         }
-        await rememberInApp();
+        const copy = await rememberInApp();
         setSaved(true);
         setNote(
-          outcome === 'shared'
+          (outcome === 'shared'
             ? 'Saved — open your Photos app to see it.'
-            : "Sharing wasn't available, so the photo was saved to Files → Downloads instead.",
+            : "Sharing wasn't available, so the photo was saved to Files → Downloads instead.") +
+            STORAGE_NOTES[copy],
         );
       } else {
         downloadFile(makeFile());
-        await rememberInApp();
+        const copy = await rememberInApp();
         setSaved(true);
         setNote(
-          device === 'android'
+          (device === 'android'
             ? 'Saved to Downloads — open your Gallery → Downloads album, or the Files app.'
             : device === 'iphone'
               ? 'Saved to Files → Downloads.'
-              : 'Downloaded to your Downloads folder.',
+              : 'Downloaded to your Downloads folder.') + STORAGE_NOTES[copy],
         );
       }
     } catch {
@@ -159,16 +182,17 @@ export function ResultView({ photo, onRetake }: ResultViewProps) {
     try {
       if (secondary === 'download') {
         downloadFile(makeFile());
-        await rememberInApp();
+        const copy = await rememberInApp();
         setNote(
-          device === 'iphone'
+          (device === 'iphone'
             ? 'Download started — open the Files app → Downloads.'
-            : 'Download started — look in your Downloads or Files app.',
+            : 'Download started — look in your Downloads or Files app.') + STORAGE_NOTES[copy],
         );
       } else {
         const outcome = await shareOrDownload(makeFile());
         if (outcome === 'downloaded') {
-          setNote("Sharing isn't available right now, so the photo was downloaded instead.");
+          const copy = await rememberInApp();
+          setNote("Sharing isn't available right now, so the photo was downloaded instead." + STORAGE_NOTES[copy]);
         } else if (outcome === 'shared') {
           setNote('Shared.');
         } else {
