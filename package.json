@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^6.0.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
@@ -31,6 +32,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "cross-env": "^10.1.0",
     "gh-pages": "^6.3.0",
+    "happy-dom": "^21.0.4",
     "oxlint": "^1.98.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",

@@ -64,11 +64,29 @@ export default defineConfig(({ command }) => {
           // The manifest, its icons and apple-touch-icon are added by the plugin, so
           // png/webmanifest are left out here to avoid listing any file twice.
           globPatterns: ['**/*.{js,css,html,svg,ico,woff,woff2}'],
+          // Never precache the MediaPipe model / WASM runtime (multi-MB AI files).
+          // They are lazy-loaded on first use and cached at runtime by the
+          // CacheFirst strategy below.
+          globIgnores: ['**/pose-match/**'],
           navigateFallback: `${base}index.html`,
           cleanupOutdatedCaches: true,
           // A new version waits until the user taps "Reload" (registerType: 'prompt').
           skipWaiting: false,
           clientsClaim: true,
+          // Runtime caching for lazy-loaded AI assets
+          runtimeCaching: [
+            {
+              urlPattern: new RegExp(`${base}pose-match/mediaPipe/.*`),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'posematch-ai-assets',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: false,

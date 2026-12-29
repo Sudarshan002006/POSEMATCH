@@ -1,5 +1,5 @@
 import { ImagePlus, Library, Ratio, SwitchCamera, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { buttonClassName } from '../../components/ui/buttonStyles';
@@ -28,6 +28,8 @@ import {
 } from '../../lib/geometry';
 import { DEFAULT_OVERLAY_OPACITY } from '../../lib/overlay';
 import { useSettings } from '../../lib/settings';
+import { PoseGuidancePanel } from './PoseGuidancePanel';
+import { PoseSkeleton } from './PoseSkeleton';
 import { AspectSheet } from './AspectSheet';
 import { CameraError } from './CameraError';
 import { CameraStage } from './CameraStage';
@@ -37,6 +39,9 @@ import { OverlayPanel } from './OverlayPanel';
 import { ReferenceLibrarySheet } from './ReferenceLibrarySheet';
 import { ReferenceOverlay } from './ReferenceOverlay';
 import { ResultView, type CapturedPhoto } from './ResultView';
+import { extractLandmarksFromImage, usePoseDetection } from '../../hooks/usePoseDetection';
+import { comparePoses, generateFeedback } from '../../lib/poseMatching';
+import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
 
 /** Self-timer choices, in the order the Timer chip cycles through them. */
 const TIMER_CHOICES = [0, 3, 10] as const;
@@ -53,8 +58,9 @@ type TimerChoice = (typeof TIMER_CHOICES)[number];
  *   timerSeconds    0 / 3 / 10 — self-timer delay
  *   photo           the freshly captured photo shown in ResultView (null = live camera)
  *
- * Layout: single column on phones; on tablets and computers the stage and the
- * control deck sit side by side.
+ * Pose Guidance state:
+ *   poseGuidanceEnabled   whether pose guidance is active (off by default)
+ *   showSkeleton          whether skeleton overlay is visible
  */
 export function CameraScreen() {
   const navigate = useNavigate();
@@ -114,6 +120,72 @@ export function CameraScreen() {
   const [activeLibraryId, setActiveLibraryId] = useState<string | undefined>(undefined);
   /** Auto-save requests get a number so an older, slower save can't overwrite a newer note. */
   const librarySaveRequestRef = useRef(0);
+
+  // Pose Guidance state (off by default)
+  const [poseGuidanceEnabled, setPoseGuidanceEnabled] = useState(false);
+  const [showSkeleton, setShowSkeleton] = useState(true);
+
+  // Pose detection hook (lazy; only loads the model when guidance is enabled)
+  const poseDetection = usePoseDetection(videoRef);
+  const { setActive: setPoseDetectionActive, stop: stopPoseDetection } = poseDetection;
+
+  // Reference landmarks are tagged with the reference URL they were extracted from,
+  // so switching references immediately ignores landmarks from the previous image.
+  const [referenceLandmarks, setReferenceLandmarks] = useState<{
+    url: string;
+    landmarks: NormalizedLandmark[];
+  } | null>(null);
+
+  useEffect(() => {
+    // Only extract reference landmarks once the model is loaded
+    if (!reference || !poseDetection.loaded) {
+      return;
+    }
+
+    let cancelled = false;
+    const url = reference.url;
+    const img = new Image();
+    img.onload = () => {
+      void extractLandmarksFromImage(img).then((landmarks) => {
+        if (cancelled) return;
+        setReferenceLandmarks(landmarks ? { url, landmarks } : null);
+      });
+    };
+    img.onerror = () => {
+      if (!cancelled) setReferenceLandmarks(null);
+    };
+    img.src = url;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reference, poseDetection.loaded]);
+
+  const activeReferenceLandmarks =
+    reference && referenceLandmarks && referenceLandmarks.url === reference.url
+      ? referenceLandmarks.landmarks
+      : null;
+
+  // Derived during render: no score is shown when guidance is off, when the
+  // live pose is missing/unreliable, or when reference landmarks are not ready.
+  const poseResult = useMemo(() => {
+    const liveLandmarks = poseDetection.pose?.landmarks;
+    if (!poseGuidanceEnabled || !liveLandmarks || !activeReferenceLandmarks) {
+      return { score: null as number | null, feedback: null };
+    }
+
+    const options = {
+      liveAspectRatio: poseDetection.pose?.aspectRatio,
+      referenceAspectRatio:
+        reference && reference.height > 0 ? reference.width / reference.height : undefined,
+    };
+
+    const comparison = comparePoses(liveLandmarks, activeReferenceLandmarks, options);
+    return {
+      score: comparison.score,
+      feedback: generateFeedback(liveLandmarks, activeReferenceLandmarks, options),
+    };
+  }, [poseGuidanceEnabled, poseDetection.pose, activeReferenceLandmarks, reference]);
 
   // Free the preview URL when leaving the camera screen.
   useEffect(() => {
@@ -206,12 +278,42 @@ export function CameraScreen() {
     setCaptureError(null);
   };
 
+  const isLive = status === 'ready';
+
+  // Start/stop pose detection when enabled, camera is live, and reference exists
+  useEffect(() => {
+    if (poseGuidanceEnabled && isLive && reference) {
+      setPoseDetectionActive(true);
+    } else {
+      stopPoseDetection();
+    }
+
+    return () => {
+      stopPoseDetection();
+    };
+  }, [poseGuidanceEnabled, isLive, reference, setPoseDetectionActive, stopPoseDetection]);
+
+  // Stop detection when app goes to background, resume when visible
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopPoseDetection();
+      } else if (poseGuidanceEnabled && isLive && reference) {
+        setPoseDetectionActive(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [poseGuidanceEnabled, isLive, reference, setPoseDetectionActive, stopPoseDetection]);
+
   // If the camera can't open, explain why and offer a way forward.
   if (status === 'error' && error) {
     return <CameraError error={error} onRetry={retry} onBack={goHome} />;
   }
 
-  const isLive = status === 'ready';
   const isFront = facing === 'user';
   const isCountingDown = countdown.remaining !== null;
   /** Controls that would disturb the shot are locked while the timer runs or a frame is being saved. */
@@ -315,6 +417,15 @@ export function CameraScreen() {
               showGrid={showGrid}
               hud={isCountingDown ? <CountdownBadge seconds={countdown.remaining ?? 0} onCancel={countdown.cancel} /> : null}
             >
+              {showSkeleton && poseGuidanceEnabled && isLive && reference && (
+                <PoseSkeleton
+                  landmarks={poseDetection.pose?.landmarks ?? null}
+                  width={stage.width}
+                  height={stage.height}
+                  mirrored={isFront}
+                  visible={poseGuidanceEnabled}
+                />
+              )}
               {reference && (
                 <ReferenceOverlay
                   image={reference}
@@ -426,6 +537,21 @@ export function CameraScreen() {
                 >
                   {libraryNote.text}
                 </p>
+              )}
+
+              {/* Pose Guidance Panel - shown when reference is selected */}
+              {reference && (
+                <PoseGuidancePanel
+                  enabled={poseGuidanceEnabled}
+                  onEnable={setPoseGuidanceEnabled}
+                  loading={poseGuidanceEnabled && !poseDetection.loaded && !poseDetection.error}
+                  error={poseDetection.error}
+                  score={poseResult.score}
+                  feedback={poseResult.feedback}
+                  showSkeleton={showSkeleton}
+                  onToggleSkeleton={() => setShowSkeleton((v) => !v)}
+                  disabled={pickerDisabled}
+                />
               )}
 
               <CaptureBar
