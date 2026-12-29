@@ -5,13 +5,15 @@
  *   - Draws 33 MediaPipe body landmarks as joints
  *   - Connects landmarks with anatomically correct skeleton lines
  *   - Supports front-camera mirroring
+ *   - Matches the video's object-cover crop so the skeleton stays aligned
+ *     with the body for every preview aspect ratio
  *   - Filters low-confidence landmarks
  *   - Handles responsive resizing
  *   - All rendering is transparent so video/preview remains visible
  */
 
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { POSE_LANDMARKS } from '../../hooks/usePoseDetection';
 
 // Minimum confidence for a landmark to be drawn
@@ -89,10 +91,18 @@ export interface PoseSkeletonProps {
   mirrored?: boolean;
   /** Visibility of the skeleton layer */
   visible?: boolean;
+  /** Width / height of the source video frame (used for object-cover alignment) */
+  videoAspectRatio?: number;
 }
 
 /**
  * Converts a normalized landmark coordinate (0-1) to canvas coordinates.
+ *
+ * The live <video> uses CSS `object-cover`, so when the video's aspect ratio
+ * differs from the preview stage's shape the centre is cropped and the edges
+ * are cut off. Applying the same centred crop here keeps the drawn skeleton
+ * aligned with the person instead of drifting off-centre.
+ *
  * When mirrored is true, flips the x-coordinate.
  */
 // eslint-disable-next-line react/only-export-components
@@ -101,11 +111,34 @@ export function landmarkToCanvas(
   canvasWidth: number,
   canvasHeight: number,
   mirrored: boolean,
+  videoAspectRatio?: number,
 ): { x: number; y: number } {
-  // MediaPipe normalized coords: x and y are in [0, 1]
-  // x increases from left to right, y increases from top to bottom
-  let x = landmark.x * canvasWidth;
-  const y = landmark.y * canvasHeight;
+  let normalizedX = landmark.x;
+  let normalizedY = landmark.y;
+
+  if (
+    videoAspectRatio &&
+    videoAspectRatio > 0 &&
+    canvasWidth > 0 &&
+    canvasHeight > 0
+  ) {
+    const stageAspectRatio = canvasWidth / canvasHeight;
+
+    if (videoAspectRatio > stageAspectRatio) {
+      // Video is wider than the stage: object-cover trims the left and right.
+      const visibleFraction = stageAspectRatio / videoAspectRatio;
+      const crop = (1 - visibleFraction) / 2;
+      normalizedX = (normalizedX - crop) / visibleFraction;
+    } else if (videoAspectRatio < stageAspectRatio) {
+      // Video is taller than the stage: object-cover trims the top and bottom.
+      const visibleFraction = videoAspectRatio / stageAspectRatio;
+      const crop = (1 - visibleFraction) / 2;
+      normalizedY = (normalizedY - crop) / visibleFraction;
+    }
+  }
+
+  let x = normalizedX * canvasWidth;
+  const y = normalizedY * canvasHeight;
 
   if (mirrored) {
     x = canvasWidth - x;
@@ -131,6 +164,7 @@ function drawSkeleton(
   canvasWidth: number,
   canvasHeight: number,
   mirrored: boolean,
+  videoAspectRatio?: number,
 ): void {
   // Clear canvas
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
@@ -154,8 +188,20 @@ function drawSkeleton(
     if (!landmarkA || !landmarkB) continue;
     if (!shouldDrawLandmark(landmarkA) || !shouldDrawLandmark(landmarkB)) continue;
 
-    const posA = landmarkToCanvas(landmarkA, canvasWidth, canvasHeight, mirrored);
-    const posB = landmarkToCanvas(landmarkB, canvasWidth, canvasHeight, mirrored);
+    const posA = landmarkToCanvas(
+      landmarkA,
+      canvasWidth,
+      canvasHeight,
+      mirrored,
+      videoAspectRatio,
+    );
+    const posB = landmarkToCanvas(
+      landmarkB,
+      canvasWidth,
+      canvasHeight,
+      mirrored,
+      videoAspectRatio,
+    );
 
     ctx.moveTo(posA.x, posA.y);
     ctx.lineTo(posB.x, posB.y);
@@ -168,7 +214,13 @@ function drawSkeleton(
     if (!landmark) continue;
     if (!shouldDrawLandmark(landmark)) continue;
 
-    const pos = landmarkToCanvas(landmark, canvasWidth, canvasHeight, mirrored);
+    const pos = landmarkToCanvas(
+      landmark,
+      canvasWidth,
+      canvasHeight,
+      mirrored,
+      videoAspectRatio,
+    );
 
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, jointRadius, 0, Math.PI * 2);
@@ -178,7 +230,7 @@ function drawSkeleton(
 
 /**
  * PoseSkeleton component for rendering pose landmarks and skeleton on canvas.
- * Uses useRef for the canvas and draws on each render with updated landmarks.
+ * Redraws whenever landmarks, stage size, mirroring, or crop changes.
  */
 export function PoseSkeleton({
   landmarks,
@@ -186,62 +238,39 @@ export function PoseSkeleton({
   height,
   mirrored = false,
   visible = true,
+  videoAspectRatio,
 }: PoseSkeletonProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // Store last draw parameters to avoid unnecessary redraws
-  const lastDrawRef = useRef<{
-    width: number;
-    height: number;
-    mirrored: boolean;
-    visible: boolean;
-  } | null>(null);
 
-  // Handle canvas resize with proper cleanup
   useLayoutEffect(() => {
+    if (!visible) return;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Set canvas size (use actual pixel dimensions, not CSS)
     const rect = canvas.getBoundingClientRect();
+    const cssWidth = rect.width || width;
+    const cssHeight = rect.height || height;
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+
+    // Match the canvas backing store to device pixels so lines stay sharp on
+    // phones, while drawing in CSS pixel coordinates.
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    ctx.scale(dpr, dpr);
+    const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
+    const pixelHeight = Math.max(1, Math.round(cssHeight * dpr));
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
 
-    // Check if we need to redraw (size or props changed)
-    const needsRedraw =
-      !lastDrawRef.current ||
-      lastDrawRef.current.width !== width ||
-      lastDrawRef.current.height !== height ||
-      lastDrawRef.current.mirrored !== mirrored ||
-      lastDrawRef.current.visible !== visible;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
 
-    if (needsRedraw && visible && landmarks) {
-      drawSkeleton(ctx, landmarks, rect.width, rect.height, mirrored);
+    if (landmarks) {
+      drawSkeleton(ctx, landmarks, cssWidth, cssHeight, mirrored, videoAspectRatio);
     }
-
-    lastDrawRef.current = { width, height, mirrored, visible };
-  }, [width, height, mirrored, visible, landmarks]);
-
-  // Draw when landmarks or visibility changes
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-
-    if (visible && landmarks) {
-      drawSkeleton(ctx, landmarks, rect.width, rect.height, mirrored);
-    } else if (!visible) {
-      ctx.clearRect(0, 0, rect.width, rect.height);
-    }
-  }, [landmarks, visible, mirrored]);
+  }, [landmarks, width, height, mirrored, visible, videoAspectRatio]);
 
   if (!visible) {
     return null;
@@ -252,7 +281,7 @@ export function PoseSkeleton({
       ref={canvasRef}
       width={width}
       height={height}
-      className="absolute inset-0 pointer-events-none"
+      className="pointer-events-none absolute inset-0 h-full w-full"
       aria-hidden="true"
     />
   );

@@ -117,6 +117,100 @@ describe('landmarkToCanvas', () => {
     );
     expect(result.x).toBe(0);
   });
+
+  it('matches object-cover cropping for a wide video in a portrait stage', () => {
+    // Stage 300x400 (3:4), video 16:9: centred crop keeps the middle 42.1875%.
+    const stageWidth = 300;
+    const stageHeight = 400;
+    const videoAspectRatio = 16 / 9;
+    const visibleFraction = stageWidth / stageHeight / videoAspectRatio;
+    const crop = (1 - visibleFraction) / 2;
+
+    const leftEdge = landmarkToCanvas(
+      { x: crop, y: 0.5, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(leftEdge.x).toBeCloseTo(0, 5);
+    expect(leftEdge.y).toBeCloseTo(200, 5);
+
+    const rightEdge = landmarkToCanvas(
+      { x: 1 - crop, y: 0.5, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(rightEdge.x).toBeCloseTo(stageWidth, 5);
+
+    const centre = landmarkToCanvas(
+      { x: 0.5, y: 0.25, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(centre.x).toBeCloseTo(150, 5);
+    // Vertical axis is not cropped for a wide video.
+    expect(centre.y).toBeCloseTo(100, 5);
+  });
+
+  it('matches object-cover cropping for a tall video in a landscape stage', () => {
+    // Stage 400x225 (16:9), video 9:16: centred crop keeps the middle band in y.
+    const stageWidth = 400;
+    const stageHeight = 225;
+    const videoAspectRatio = 9 / 16;
+    const visibleFraction = videoAspectRatio / (stageWidth / stageHeight);
+    const crop = (1 - visibleFraction) / 2;
+
+    const topEdge = landmarkToCanvas(
+      { x: 0.5, y: crop, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(topEdge.x).toBeCloseTo(200, 5);
+    expect(topEdge.y).toBeCloseTo(0, 5);
+
+    const bottomEdge = landmarkToCanvas(
+      { x: 0.5, y: 1 - crop, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(bottomEdge.y).toBeCloseTo(stageHeight, 5);
+
+    const centre = landmarkToCanvas(
+      { x: 0.25, y: 0.5, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      false,
+      videoAspectRatio,
+    );
+    expect(centre.x).toBeCloseTo(100, 5);
+    expect(centre.y).toBeCloseTo(112.5, 5);
+  });
+
+  it('mirrors after applying the object-cover crop', () => {
+    const stageWidth = 300;
+    const stageHeight = 400;
+    const videoAspectRatio = 16 / 9;
+    const visibleFraction = stageWidth / stageHeight / videoAspectRatio;
+    const crop = (1 - visibleFraction) / 2;
+
+    const result = landmarkToCanvas(
+      { x: crop, y: 0.5, z: 0, visibility: 1 },
+      stageWidth,
+      stageHeight,
+      true,
+      videoAspectRatio,
+    );
+    expect(result.x).toBeCloseTo(stageWidth, 5);
+  });
 });
 
 describe('shouldDrawLandmark', () => {

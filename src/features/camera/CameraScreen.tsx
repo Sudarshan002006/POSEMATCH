@@ -424,6 +424,7 @@ export function CameraScreen() {
                   height={stage.height}
                   mirrored={isFront}
                   visible={poseGuidanceEnabled}
+                  videoAspectRatio={poseDetection.pose?.aspectRatio}
                 />
               )}
               {reference && (

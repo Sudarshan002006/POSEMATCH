@@ -21,8 +21,17 @@ import {
 } from '@mediapipe/tasks-vision';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
-const PAGES_BASE = '/POSEMATCH/';
-const MEDIAPIPE_BASE = PAGES_BASE + 'pose-match/mediaPipe/';
+/**
+ * Self-hosted MediaPipe files live under `<vite base>pose-match/mediaPipe/`.
+ * Using Vite's BASE_URL means `/POSEMATCH/...` in production and `/...` in
+ * `npm run dev` / `npm run dev:https` both resolve correctly.
+ */
+export function mediaPipeBase(baseUrl: string): string {
+  const normalized = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return `${normalized}pose-match/mediaPipe/`;
+}
+
+const MEDIAPIPE_BASE = mediaPipeBase(import.meta.env.BASE_URL || '/');
 
 // Landmark indices from MediaPipe Pose
 export const POSE_LANDMARKS = {
@@ -103,10 +112,11 @@ type RunningMode = NonNullable<PoseLandmarkerOptions['runningMode']>;
  */
 async function createLandmarker(runningMode: RunningMode): Promise<PoseLandmarker | null> {
   try {
-    const fileset = await FilesetResolver.forVisionTasks(
-      MEDIAPIPE_BASE,
-      true, // use ES modules
-    );
+    // Load the classic (non-module) wasm loader. On the browser main thread
+    // MediaPipe injects this file with a <script> tag, so the ES-module
+    // variant (`vision_wasm_module_internal.js`, used only by workers) fails
+    // with "Unexpected token 'export'".
+    const fileset = await FilesetResolver.forVisionTasks(MEDIAPIPE_BASE);
     const options: PoseLandmarkerOptions = {
       baseOptions: {
         modelAssetPath: MEDIAPIPE_BASE + 'pose_landmarker_lite.task',
